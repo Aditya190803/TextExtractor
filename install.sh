@@ -91,19 +91,19 @@ run_with_optional_sudo() {
 
 install_debian_packages() {
     run_with_optional_sudo apt-get update -y && \
-    run_with_optional_sudo apt-get install -y tesseract-ocr tesseract-ocr-eng python3 python3-pytesseract python3-pil zip
+    run_with_optional_sudo apt-get install -y tesseract-ocr tesseract-ocr-eng python3 python3-pytesseract python3-pil zip wl-clipboard xclip
 }
 
 install_fedora_packages() {
-    run_with_optional_sudo dnf install -y tesseract tesseract-langpack-eng python3 python3-pytesseract python3-pillow zip
+    run_with_optional_sudo dnf install -y tesseract tesseract-langpack-eng python3 python3-pytesseract python3-pillow zip wl-clipboard xclip
 }
 
 install_arch_packages() {
-    run_with_optional_sudo pacman -Sy --noconfirm tesseract tesseract-data-eng python python-pytesseract python-pillow zip
+    run_with_optional_sudo pacman -S --needed --noconfirm tesseract tesseract-data-eng python python-pytesseract python-pillow zip wl-clipboard xclip
 }
 
 install_suse_packages() {
-    run_with_optional_sudo zypper install -y tesseract tesseract-data-eng python3 python3-pytesseract python3-Pillow zip
+    run_with_optional_sudo zypper install -y tesseract tesseract-data-eng python3 python3-pytesseract python3-Pillow zip wl-clipboard xclip
 }
 
 install_system_deps() {
@@ -117,7 +117,7 @@ install_system_deps() {
         zypper)
             install_suse_packages ;;
         *)
-            echo "WARNING: No supported package manager detected. Install Tesseract, Python OCR bindings, and zip manually.";
+            echo "WARNING: No supported package manager detected. Install Tesseract, Python OCR bindings, a clipboard tool (wl-clipboard or xclip), and zip manually.";
             return 1 ;;
     esac
 }
@@ -132,6 +132,11 @@ ensure_runtime_tools() {
     if ! command -v python3 >/dev/null 2>&1 && ! command -v python >/dev/null 2>&1 && ! command -v py >/dev/null 2>&1; then
         echo "ERROR: Python is required but not installed."
         return 1
+    fi
+
+    if ! command -v wl-copy >/dev/null 2>&1 && ! command -v xclip >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1; then
+        echo "WARNING: No clipboard tool found (wl-copy, xclip or xsel)."
+        echo "Text will be extracted but not copied to the clipboard until you install wl-clipboard or xclip."
     fi
 }
 
