@@ -491,7 +491,7 @@ export default class TextExtractorExtension extends Extension {
                                 'Text Extracted',
                                 copied
                                     ? `${lineCount} line(s), ${charCount} characters copied to clipboard`
-                                    : `${lineCount} line(s), ${charCount} characters extracted (clipboard tool not available)`
+                                    : `${lineCount} line(s), ${charCount} characters extracted (could not copy to clipboard)`
                             );
                         } else {
                             this._showNotification('No Text Found', 'No text detected in the selected area');
