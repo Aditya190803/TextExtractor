@@ -103,19 +103,21 @@ export default class TextExtractorPreferences extends ExtensionPreferences {
         const langIndex = langCodes.findIndex(([code]) => code === currentLang);
         languageRow.selected = langIndex >= 0 ? langIndex : 0;
         
-        languageRow.connect('notify::selected', () => {
-            const selected = languageRow.selected;
-            if (selected >= 0 && selected < langCodes.length) {
-                settings.set_string('ocr-language', langCodes[selected][0]);
-            }
-        });
-        ocrGroup.add(languageRow);
-        
         // Custom language code
         const customLangRow = new Adw.EntryRow({
             title: _('Custom Language Code'),
             text: settings.get_string('ocr-language'),
         });
+
+        languageRow.connect('notify::selected', () => {
+            const selected = languageRow.selected;
+            if (selected >= 0 && selected < langCodes.length) {
+                settings.set_string('ocr-language', langCodes[selected][0]);
+                // Keep the custom field showing the language actually in use.
+                customLangRow.text = langCodes[selected][0];
+            }
+        });
+        ocrGroup.add(languageRow);
         customLangRow.connect('changed', () => {
             const text = customLangRow.text.trim();
             if (text) {
@@ -164,7 +166,7 @@ export default class TextExtractorPreferences extends ExtensionPreferences {
         
         const versionRow = new Adw.ActionRow({
             title: _('Version'),
-            subtitle: '1.0',
+            subtitle: this.metadata['version-name'] ?? String(this.metadata.version),
         });
         aboutGroup.add(versionRow);
     }
@@ -212,6 +214,11 @@ export default class TextExtractorPreferences extends ExtensionPreferences {
             
             // Build accelerator
             const mask = state & Gtk.accelerator_get_default_mod_mask();
+            if (!isUsableShortcut(keyval, mask)) {
+                label.label = _('Include a modifier such as Super, Ctrl or Alt\nor press ESC to cancel');
+                return true;
+            }
+
             const accel = Gtk.accelerator_name(keyval, mask);
             
             if (accel) {
@@ -226,4 +233,16 @@ export default class TextExtractorPreferences extends ExtensionPreferences {
         dialog.add_controller(controller);
         dialog.present();
     }
+}
+
+// Keys that can be a global shortcut on their own. Anything else needs a
+// modifier: a bare letter would be grabbed system-wide and stop it typing.
+const STANDALONE_KEYS = new Set([
+    Gdk.KEY_Print,
+    Gdk.KEY_F1, Gdk.KEY_F2, Gdk.KEY_F3, Gdk.KEY_F4, Gdk.KEY_F5, Gdk.KEY_F6,
+    Gdk.KEY_F7, Gdk.KEY_F8, Gdk.KEY_F9, Gdk.KEY_F10, Gdk.KEY_F11, Gdk.KEY_F12,
+]);
+
+function isUsableShortcut(keyval, mask) {
+    return mask !== 0 || STANDALONE_KEYS.has(keyval);
 }
