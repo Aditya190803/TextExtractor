@@ -27,7 +27,7 @@
     <key name="save-screenshots" type="b">
       <default>true</default>
       <summary>Save screenshots</summary>
-      <description>Keep screenshots in ~/Pictures/TextExtractor/ after OCR. If disabled, screenshots are deleted immediately after text extraction.</description>
+      <description>Keep screenshots in ~/Pictures/Screenshots/TextExtractor/ after OCR. If disabled, screenshots are deleted immediately after text extraction.</description>
     </key>
     
   </schema>

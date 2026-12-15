@@ -5,7 +5,7 @@
  * Simplified workflow:
  * 1. User presses shortcut (Super+Shift+T)
  * 2. Native screenshot UI opens (select area)
- * 3. Screenshot saved to ~/Pictures/TextExtractor/
+ * 3. Screenshot saved to ~/Pictures/Screenshots/TextExtractor/
  * 4. OCR extracts ALL text
  * 5. Text auto-copied to clipboard
  * 6. Notification shows result
@@ -31,11 +31,9 @@ export default class TextExtractorExtension extends Extension {
         this._settings = null;
         this._loadingIndicator = null;
         this._isProcessing = false;
-        this._requestCounter = 0;
         this._screenshotDir = null;
         this._cancellable = null;
         this._subprocess = null;
-        this._portalTimeoutId = null;
     }
 
     enable() {
@@ -60,11 +58,6 @@ export default class TextExtractorExtension extends Extension {
 
         Main.screenshotUI?.disconnectObject(this);
 
-        if (this._portalTimeoutId) {
-            GLib.source_remove(this._portalTimeoutId);
-            this._portalTimeoutId = null;
-        }
-
         // Remove loading indicator if showing
         this._hideLoadingIndicator();
         
@@ -83,7 +76,9 @@ export default class TextExtractorExtension extends Extension {
 
     _ensureScreenshotDir() {
         // Create ~/Pictures/Screenshots/TextExtractor/
-        const picturesDir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES);
+        // get_user_special_dir() returns null when XDG user dirs aren't set up.
+        const picturesDir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) ??
+            GLib.build_filenamev([GLib.get_home_dir(), 'Pictures']);
         this._screenshotDir = GLib.build_filenamev([picturesDir, 'Screenshots', 'TextExtractor']);
         
         const dir = Gio.File.new_for_path(this._screenshotDir);
@@ -193,15 +188,6 @@ export default class TextExtractorExtension extends Extension {
         }
     }
 
-    _shouldUseShellFallback(error) {
-        const message = error?.message ?? '';
-
-        return message.includes('org.freedesktop.DBus.Error.UnknownMethod') ||
-            message.includes('No such interface “org.freedesktop.portal.Screenshot”') ||
-            message.includes('No such interface "org.freedesktop.portal.Screenshot"') ||
-            message.includes('org.freedesktop.portal.Desktop was not provided');
-    }
-
     _generateFilename() {
         const now = new Date();
         const timestamp = now.toISOString()
@@ -209,36 +195,6 @@ export default class TextExtractorExtension extends Extension {
             .replace(/:/g, '-')
             .replace(/\..+/, '');
         return `text-extract-${timestamp}.png`;
-    }
-
-    async _takeShellScreenshot() {
-        return await new Promise((resolve, reject) => {
-            Gio.DBus.session.call(
-                'org.gnome.Shell.Screenshot',
-                '/org/gnome/Shell/Screenshot',
-                'org.gnome.Shell.Screenshot',
-                'InteractiveScreenshot',
-                null,
-                GLib.VariantType.new('(bs)'),
-                Gio.DBusCallFlags.NONE,
-                -1,
-                null,
-                (connection, res) => {
-                    try {
-                        const [success, uri] = connection.call_finish(res).recursiveUnpack();
-
-                        if (!success || !uri) {
-                            resolve(null);
-                            return;
-                        }
-
-                        resolve(uri);
-                    } catch (e) {
-                        reject(e);
-                    }
-                }
-            );
-        });
     }
 
     async _processScreenshotUri(result) {
@@ -288,140 +244,6 @@ export default class TextExtractorExtension extends Extension {
 
         // Run OCR on the screenshot (either moved copy or original path).
         await this._runOCR(finalPath);
-    }
-
-    async _takePortalScreenshot() {
-        this._isProcessing = true;
-        
-        try {
-            // Generate unique request token
-            this._requestCounter++;
-            const token = `textextractor${this._requestCounter}`;
-            const sender = Gio.DBus.session.get_unique_name().substring(1).replace(/\./g, '_');
-            const requestPath = `/org/freedesktop/portal/desktop/request/${sender}/${token}`;
-
-            // Set up response listener BEFORE making the call
-            const result = await new Promise((resolve, reject) => {
-                let signalId = null;
-                
-                const cleanup = () => {
-                    if (this._portalTimeoutId) {
-                        GLib.source_remove(this._portalTimeoutId);
-                        this._portalTimeoutId = null;
-                    }
-                    if (signalId) {
-                        Gio.DBus.session.signal_unsubscribe(signalId);
-                        signalId = null;
-                    }
-                };
-                
-                // Connect to the portal's Response signal
-                signalId = Gio.DBus.session.signal_subscribe(
-                    'org.freedesktop.portal.Desktop',
-                    'org.freedesktop.portal.Request',
-                    'Response',
-                    requestPath,
-                    null,
-                    Gio.DBusSignalFlags.NO_MATCH_RULE,
-                    (connection, senderName, objectPath, interfaceName, signalName, parameters) => {
-                        cleanup();
-                        
-                        try {
-                            const [response, results] = parameters.recursiveUnpack();
-                            
-                            if (response === 0) {
-                                // Success - get the URI
-                                const uri = results['uri'];
-                                if (uri) {
-                                    resolve(uri);
-                                } else {
-                                    reject(new Error('No URI in response'));
-                                }
-                            } else if (response === 1) {
-                                // User cancelled
-                                resolve(null);
-                            } else {
-                                reject(new Error(`Portal returned error code: ${response}`));
-                            }
-                        } catch (e) {
-                            this._logError(`Error parsing response: ${e.message}`);
-                            reject(e);
-                        }
-                    }
-                );
-                
-                // Timeout after 120 seconds (user might take time selecting)
-                if (this._portalTimeoutId) {
-                    GLib.source_remove(this._portalTimeoutId);
-                }
-                this._portalTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 120, () => {
-                    this._portalTimeoutId = null;
-                    cleanup();
-                    reject(new Error('Screenshot request timed out'));
-                    return GLib.SOURCE_REMOVE;
-                });
-                
-                // Build the options
-                const options = {
-                    'handle_token': GLib.Variant.new_string(token),
-                    'interactive': GLib.Variant.new_boolean(true),
-                    'modal': GLib.Variant.new_boolean(true),
-                };
-                
-                // Build full parameters: (s, a{sv})
-                const params = GLib.Variant.new_tuple([
-                    GLib.Variant.new_string(''),
-                    GLib.Variant.new_array(
-                        GLib.VariantType.new('{sv}'),
-                        Object.entries(options).map(([key, value]) => 
-                            GLib.Variant.new_dict_entry(
-                                GLib.Variant.new_string(key),
-                                GLib.Variant.new_variant(value)
-                            )
-                        )
-                    ),
-                ]);
-                
-                // Make the DBus call
-                Gio.DBus.session.call(
-                    'org.freedesktop.portal.Desktop',
-                    '/org/freedesktop/portal/desktop',
-                    'org.freedesktop.portal.Screenshot',
-                    'Screenshot',
-                    params,
-                    GLib.VariantType.new('(o)'),
-                    Gio.DBusCallFlags.NONE,
-                    -1,
-                    null,
-                    (connection, res) => {
-                        try {
-                            connection.call_finish(res);
-                        } catch (e) {
-                            cleanup();
-                            this._logError(`DBus call error: ${e.message}`);
-                            reject(e);
-                        }
-                    }
-                );
-            });
-            
-            await this._processScreenshotUri(result);
-        } catch (e) {
-            if (this._shouldUseShellFallback(e)) {
-                try {
-                    const fallbackResult = await this._takeShellScreenshot();
-                    await this._processScreenshotUri(fallbackResult);
-                    return;
-                } catch (fallbackError) {
-                    e = fallbackError;
-                }
-            }
-
-            this._logError(`Screenshot error: ${e.message}`);
-            this._hideLoadingIndicator();
-            this._isProcessing = false;
-            this._showNotification('Screenshot Error', e.message);
-        }
     }
 
     async _runOCR(imagePath) {

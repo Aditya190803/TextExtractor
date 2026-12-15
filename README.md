@@ -115,6 +115,8 @@ ls ~/.local/share/gnome-shell/extensions/text-extractor@aditya190803/
 journalctl -f -o cat /usr/bin/gnome-shell
 ```
 
+Error logging is off by default. To see `[TextExtractor]` messages in the journal, set `DEBUG_LOGS = true` near the top of `build/extension.js`, run `./install.sh` again, and log out and back in.
+
 ### Shortcut conflicts
 Reset to default in extension preferences.
 
