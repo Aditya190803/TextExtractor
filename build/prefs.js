@@ -10,18 +10,6 @@ import Gio from 'gi://Gio';
 
 import { ExtensionPreferences, gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-// Keys that can be a global shortcut on their own. Anything else needs a
-// modifier: a bare letter would be grabbed system-wide and stop it typing.
-const STANDALONE_KEYS = new Set([
-    Gdk.KEY_Print,
-    Gdk.KEY_F1, Gdk.KEY_F2, Gdk.KEY_F3, Gdk.KEY_F4, Gdk.KEY_F5, Gdk.KEY_F6,
-    Gdk.KEY_F7, Gdk.KEY_F8, Gdk.KEY_F9, Gdk.KEY_F10, Gdk.KEY_F11, Gdk.KEY_F12,
-]);
-
-function isUsableShortcut(keyval, mask) {
-    return mask !== 0 || STANDALONE_KEYS.has(keyval);
-}
-
 export default class TextExtractorPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
@@ -245,4 +233,16 @@ export default class TextExtractorPreferences extends ExtensionPreferences {
         dialog.add_controller(controller);
         dialog.present();
     }
+}
+
+// Keys that can be a global shortcut on their own. Anything else needs a
+// modifier: a bare letter would be grabbed system-wide and stop it typing.
+const STANDALONE_KEYS = new Set([
+    Gdk.KEY_Print,
+    Gdk.KEY_F1, Gdk.KEY_F2, Gdk.KEY_F3, Gdk.KEY_F4, Gdk.KEY_F5, Gdk.KEY_F6,
+    Gdk.KEY_F7, Gdk.KEY_F8, Gdk.KEY_F9, Gdk.KEY_F10, Gdk.KEY_F11, Gdk.KEY_F12,
+]);
+
+function isUsableShortcut(keyval, mask) {
+    return mask !== 0 || STANDALONE_KEYS.has(keyval);
 }
