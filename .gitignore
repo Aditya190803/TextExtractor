@@ -1,6 +1,6 @@
 # Build outputs
+# (build/ holds the extension source, so it must not be ignored)
 dist/
-build/
 *.egg-info/
 __pycache__/
 *.pyc
