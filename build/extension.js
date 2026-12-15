@@ -25,6 +25,8 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const SHELL_SCREENSHOT_ONLY_MODE = 2;
 const DEBUG_LOGS = false;
+// How long to wait for one clipboard tool before giving up on it.
+const CLIPBOARD_TIMEOUT_SECONDS = 5;
 
 export default class TextExtractorExtension extends Extension {
     constructor(metadata) {
@@ -35,6 +37,7 @@ export default class TextExtractorExtension extends Extension {
         this._screenshotDir = null;
         this._cancellable = null;
         this._subprocess = null;
+        this._clipboardTimeoutId = 0;
     }
 
     enable() {
@@ -71,6 +74,11 @@ export default class TextExtractorExtension extends Extension {
         // Unregister keybinding
         this._unregisterKeybinding();
         
+        if (this._clipboardTimeoutId) {
+            GLib.source_remove(this._clipboardTimeoutId);
+            this._clipboardTimeoutId = 0;
+        }
+
         this._settings = null;
         this._isProcessing = false;
     }
@@ -372,16 +380,39 @@ export default class TextExtractorExtension extends Extension {
                     Gio.SubprocessFlags.STDERR_SILENCE
                 );
 
-                await new Promise((resolve, reject) => {
-                    process.communicate_utf8_async(text, null, (_proc, result) => {
-                        try {
-                            process.communicate_utf8_finish(result);
-                            resolve();
-                        } catch (error) {
-                            reject(error);
-                        }
-                    });
+                // A tool can also stay in the foreground without exiting, for
+                // example wl-copy when the compositor won't give it focus. Stop
+                // it after a while so the shortcut doesn't stay blocked.
+                let timedOut = false;
+                this._clipboardTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, CLIPBOARD_TIMEOUT_SECONDS, () => {
+                    this._clipboardTimeoutId = 0;
+                    timedOut = true;
+                    process.force_exit();
+                    return GLib.SOURCE_REMOVE;
                 });
+
+                try {
+                    await new Promise((resolve, reject) => {
+                        process.communicate_utf8_async(text, null, (_proc, result) => {
+                            try {
+                                process.communicate_utf8_finish(result);
+                                resolve();
+                            } catch (error) {
+                                reject(error);
+                            }
+                        });
+                    });
+                } finally {
+                    if (this._clipboardTimeoutId) {
+                        GLib.source_remove(this._clipboardTimeoutId);
+                        this._clipboardTimeoutId = 0;
+                    }
+                }
+
+                if (timedOut) {
+                    this._logError(`Clipboard command timed out (${command[0]}) after ${CLIPBOARD_TIMEOUT_SECONDS}s`);
+                    continue;
+                }
 
                 if (process.get_successful()) {
                     return true;
