@@ -537,9 +537,16 @@ export default class TextExtractorExtension extends Extension {
             }
 
             try {
+                // wl-copy, xclip and xsel fork a background process that keeps
+                // serving the clipboard. That child inherits stdout/stderr, so
+                // piping them would make communicate() wait until the clipboard
+                // changes hands. Send their output to /dev/null instead and only
+                // wait for the foreground process to exit.
                 const process = Gio.Subprocess.new(
                     command,
-                    Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+                    Gio.SubprocessFlags.STDIN_PIPE |
+                    Gio.SubprocessFlags.STDOUT_SILENCE |
+                    Gio.SubprocessFlags.STDERR_SILENCE
                 );
 
                 await new Promise((resolve, reject) => {
@@ -553,7 +560,12 @@ export default class TextExtractorExtension extends Extension {
                     });
                 });
 
-                return true;
+                if (process.get_successful()) {
+                    return true;
+                }
+
+                // For example wl-copy on an X11 session: try the next tool.
+                this._logError(`Clipboard command failed (${command[0]}): exit status ${process.get_exit_status()}`);
             } catch (error) {
                 this._logError(`Clipboard command failed (${command[0]}): ${error.message}`);
             }

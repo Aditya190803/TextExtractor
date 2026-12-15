@@ -27,6 +27,7 @@ A GNOME Shell extension that extracts text from any area of your screen using OC
 - **GNOME Shell 48, 49, or 50**
 - **Tesseract OCR**
 - **Python 3** and the distro packages that provide `pytesseract` and `Pillow`
+- **A clipboard tool**: `wl-copy` (from `wl-clipboard`) on Wayland, or `xclip` / `xsel` on X11
 
 ## Installation
 
@@ -40,12 +41,12 @@ chmod +x install.sh
 ```
 
 The installation script will:
-- Detect your Linux distro/package manager and install **Tesseract OCR** plus the Python OCR bindings from the distro packages
+- Detect your Linux distro/package manager and install **Tesseract OCR**, the Python OCR bindings and a clipboard tool (`wl-clipboard`, `xclip`) from the distro packages
 - Install the extension to `~/.local/share/gnome-shell/extensions/`
 - Install the OCR helper script automatically and make it available to GNOME Shell
 - Compile GSettings schemas
 
-If your distribution is not supported by the installer, install `tesseract`, the Python OCR bindings, and `zip` manually first, then run `./install.sh` again.
+If your distribution is not supported by the installer, install `tesseract`, the Python OCR bindings, `wl-clipboard` or `xclip`, and `zip` manually first, then run `./install.sh` again.
 
 ### 2. Enable Extension
 
