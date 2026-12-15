@@ -15,12 +15,12 @@ def check_dependencies():
     try:
         import pytesseract
     except ImportError:
-        errors.append("pytesseract module not found. Install with: pip3 install pytesseract")
+        errors.append("pytesseract module not found. Install your distro's python3-pytesseract package (or re-run install.sh).")
     
     try:
         from PIL import Image
     except ImportError:
-        errors.append("Pillow module not found. Install with: pip3 install Pillow")
+        errors.append("Pillow module not found. Install your distro's python3-pil / python3-pillow package (or re-run install.sh).")
     
     # Check for tesseract binary
     import shutil
@@ -36,6 +36,24 @@ def get_available_languages():
         return pytesseract.get_languages()
     except Exception:
         return ['eng']
+
+def resolve_language(language, available_langs):
+    """
+    Return the Tesseract language string to use.
+
+    Tesseract accepts several languages joined with '+', for example
+    'eng+deu'. Keep every requested language that is installed, and fall
+    back to English (or the first installed language) only when none is.
+    """
+    requested = [part.strip() for part in (language or '').split('+') if part.strip()]
+    installed = [part for part in requested if part in available_langs]
+    if installed:
+        return '+'.join(installed)
+    if 'eng' in available_langs:
+        return 'eng'
+    if available_langs:
+        return available_langs[0]
+    return language or 'eng'
 
 def process_image(image_path, language='eng'):
     """
@@ -65,90 +83,46 @@ def process_image(image_path, language='eng'):
         image = Image.open(image_path)
         image_width, image_height = image.size
         
-        # Check if language is available
-        available_langs = get_available_languages()
-        if language not in available_langs:
-            # Fall back to English if requested language not available
-            if 'eng' in available_langs:
-                language = 'eng'
-            elif available_langs:
-                language = available_langs[0]
+        # Check which of the requested languages are installed
+        language = resolve_language(language, get_available_languages())
         
         # Get detailed OCR data with bounding boxes
         ocr_data = pytesseract.image_to_data(image, lang=language, output_type=pytesseract.Output.DICT)
         
-        # Process OCR results
+        # Collect recognised words
         regions = []
-        full_text_lines = []
-        current_line = {
-            'text': '',
-            'words': [],
-            'line_num': -1,
-            'block_num': -1
-        }
-        
         n_boxes = len(ocr_data['text'])
         
         for i in range(n_boxes):
             text = ocr_data['text'][i].strip()
-            conf = int(ocr_data['conf'][i])
+            conf = int(float(ocr_data['conf'][i]))
             
             # Skip empty text or low confidence
             if not text or conf < 0:
                 continue
             
-            # Get bounding box
-            x = ocr_data['left'][i]
-            y = ocr_data['top'][i]
-            w = ocr_data['width'][i]
-            h = ocr_data['height'][i]
-            
-            line_num = ocr_data['line_num'][i]
-            block_num = ocr_data['block_num'][i]
-            word_num = ocr_data['word_num'][i]
-            
-            # Create word region
-            word_region = {
+            regions.append({
                 'text': text,
-                'x': x,
-                'y': y,
-                'width': w,
-                'height': h,
+                'x': ocr_data['left'][i],
+                'y': ocr_data['top'][i],
+                'width': ocr_data['width'][i],
+                'height': ocr_data['height'][i],
                 'confidence': conf,
-                'line_num': line_num,
-                'block_num': block_num,
-                'word_num': word_num
-            }
-            regions.append(word_region)
-            
-            # Build lines for full text
-            if line_num != current_line['line_num'] or block_num != current_line['block_num']:
-                # Save previous line
-                if current_line['text']:
-                    full_text_lines.append(current_line['text'])
-                
-                # Start new line
-                current_line = {
-                    'text': text,
-                    'words': [word_region],
-                    'line_num': line_num,
-                    'block_num': block_num
-                }
-            else:
-                # Continue current line
-                current_line['text'] += ' ' + text
-                current_line['words'].append(word_region)
+                'block_num': ocr_data['block_num'][i],
+                'par_num': ocr_data['par_num'][i],
+                'line_num': ocr_data['line_num'][i],
+                'word_num': ocr_data['word_num'][i]
+            })
         
-        # Don't forget last line
-        if current_line['text']:
-            full_text_lines.append(current_line['text'])
-        
-        # Group words into lines for easier selection
+        # Group words into lines. Tesseract numbers lines within each
+        # paragraph, so a line is identified by block, paragraph and line
+        # number together. Leaving out the paragraph merges the first line
+        # of every paragraph in a block into one garbled line.
         line_regions = []
         lines_by_key = {}
         
         for region in regions:
-            key = (region['block_num'], region['line_num'])
+            key = (region['block_num'], region['par_num'], region['line_num'])
             if key not in lines_by_key:
                 lines_by_key[key] = {
                     'words': [],
@@ -158,6 +132,7 @@ def process_image(image_path, language='eng'):
                     'width': region['width'],
                     'height': region['height'],
                     'block_num': region['block_num'],
+                    'par_num': region['par_num'],
                     'line_num': region['line_num']
                 }
             
@@ -165,21 +140,20 @@ def process_image(image_path, language='eng'):
             line['words'].append(region)
             
             # Update line bounding box
-            line['x'] = min(line['x'], region['x'])
-            line['y'] = min(line['y'], region['y'])
             right = max(line['x'] + line['width'], region['x'] + region['width'])
             bottom = max(line['y'] + line['height'], region['y'] + region['height'])
+            line['x'] = min(line['x'], region['x'])
+            line['y'] = min(line['y'], region['y'])
             line['width'] = right - line['x']
             line['height'] = bottom - line['y']
         
-        # Build line text and convert to list
-        for key in sorted(lines_by_key.keys()):
-            line = lines_by_key[key]
-            line['text'] = ' '.join([w['text'] for w in sorted(line['words'], key=lambda w: w['x'])])
+        # Build line text in reading order (dicts keep Tesseract's order)
+        for line in lines_by_key.values():
+            line['text'] = ' '.join(w['text'] for w in sorted(line['words'], key=lambda w: w['word_num']))
             line_regions.append(line)
         
-        # Get full text
-        full_text = pytesseract.image_to_string(image, lang=language).strip()
+        # Full text from the same pass, instead of running OCR a second time
+        full_text = '\n'.join(line['text'] for line in line_regions)
         
         return {
             'success': True,
