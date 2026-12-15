@@ -14,18 +14,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y shellcheck libglib2.0-bin tesseract-ocr tesseract-ocr-eng python3-pil fonts-dejavu-core
-          python3 -m pip install --user pytesseract
+          sudo apt-get install -y shellcheck libglib2.0-bin tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+          python -m pip install pytesseract pillow
 
       - name: Shell scripts
         run: shellcheck install.sh uninstall.sh
 
       - name: Extension metadata and schema
         run: |
-          python3 -m json.tool build/metadata.json > /dev/null
+          python -m json.tool build/metadata.json > /dev/null
           glib-compile-schemas --strict --dry-run build/schemas
 
       - name: JavaScript syntax
@@ -37,7 +41,7 @@ jobs:
 
       - name: OCR helper
         run: |
-          python3 -m py_compile build/ocr_helper.py
+          python -m py_compile build/ocr_helper.py
           if [ -d tests ]; then
-            python3 -m unittest discover -s tests -v
+            python -m unittest discover -s tests -v
           fi
