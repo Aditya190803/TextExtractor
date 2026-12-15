@@ -3,7 +3,7 @@
     "description": "Extract text from screen using OCR. Select a screen region, and the text is automatically copied to clipboard. Requires Tesseract OCR.",
     "uuid": "text-extractor@aditya190803",
     "version": 5,
-    "shell-version": ["48", "49", "50"],
+    "shell-version": ["48", "49", "50", "51"],
     "url": "https://github.com/Aditya190803/TextExtractor",
     "settings-schema": "org.gnome.shell.extensions.text-extractor",
     "gettext-domain": "text-extractor"

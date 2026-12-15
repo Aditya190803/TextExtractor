@@ -10,9 +10,10 @@
  * 5. Text auto-copied to clipboard
  * 6. Notification shows result
  * 
- * Supported: GNOME Shell 48, 49, and 50
+ * Supported: GNOME Shell 48, 49, 50, and 51
  */
 
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
@@ -598,7 +599,8 @@ export default class TextExtractorExtension extends Extension {
                 border-radius: 12px;
                 padding: 16px 28px;
             `,
-            vertical: true,
+            // `vertical` was removed in GNOME Shell 51; `orientation` exists since 48.
+            orientation: Clutter.Orientation.VERTICAL,
         });
         
         const label = new St.Label({
